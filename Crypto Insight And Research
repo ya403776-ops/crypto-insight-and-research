@@ -1,0 +1,740 @@
+{
+  "name": "crypto-insight",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.0.0",
+    "axios": "^1.4.0",
+    "framer-motion": "^7.6.18",
+    "lightweight-charts": "^4.1.52",
+    "next": "14.0.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "swr": "^2.2.0"
+  },
+  "devDependencies": {
+    "autoprefixer": "^10.4.14",
+    "postcss": "^8.4.24",
+    "tailwindcss": "^3.4.7"
+  }
+}
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  reactStrictMode: true,
+  experimental: {
+    appDir: false
+  }
+};
+module.exports = nextConfig;
+module.exports = {
+  darkMode: 'class',
+  content: ['./pages/**/*.{js,jsx}', './components/**/*.{js,jsx}'],
+  theme: {
+    extend: {
+      colors: {
+        primary: '#0b1020',
+        accent: '#7c3aed'
+      },
+      animation: {
+        marquee: 'marquee 20s linear infinite'
+      },
+      keyframes: {
+        marquee: {
+          '0%': { transform: 'translateX(0)' },
+          '100%': { transform: 'translateX(-100%)' }
+        }
+      }
+    }
+  },
+  plugins: []
+};
+module.exports = {
+  plugins: {
+    tailwindcss: {},
+    autoprefixer: {}
+  }
+};
+```markdown
+# Crypto Insight & Research - Starter
+
+This repository is a starter scaffold for the Crypto Insight & Research platform:
+Next.js + Tailwind + Supabase + CoinGecko + TradingView + Lightweight Charts.
+
+Quickstart
+1. Copy files into a directory.
+2. Run `npm install`.
+3. Create `.env.local` from `.env.example` and set your Supabase keys and optional API keys.
+4. `npm run dev` and open http://localhost:3000
+
+Features included:
+- CoinTicker: live top coins from CoinGecko
+- Coin detail page with TradingView widget
+- SuperChart: lightweight-charts with simulated realtime updates
+- Supabase client integration for Auth and DB
+- Basic CMS scaffolding for insights and comments
+- Admin route scaffold for managing insights
+- Newsletter subscription endpoint saving into Supabase
+
+DB Schema: see `db/schema.sql` to create the required tables in Supabase.
+
+Notes:
+- Replace simulated websocket logic in SuperChart with a real feed for production.
+- Add Supabase row-level security and policies before production use.
+- Configure OAuth providers (Google) in Supabase dashboard.
+
+```
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+COINGECKO_BASE=https://api.coingecko.com/api/v3
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+# Optional: COINGLASS_API_KEY=your_coinglass_key
+-- Run these in your Supabase SQL editor to create basic tables
+
+-- Enable UUID generation
+create extension if not exists "pgcrypto";
+
+create table if not exists users (
+  id uuid primary key default gen_random_uuid(),
+  name varchar(128),
+  email varchar(256) unique,
+  created_at timestamptz default now()
+);
+
+create table if not exists insights (
+  id uuid primary key default gen_random_uuid(),
+  title varchar(256) not null,
+  cover_image text,
+  content text not null,
+  author_id uuid references users(id) on delete set null,
+  tags text[],
+  likes_count int default 0,
+  is_featured boolean default false,
+  created_at timestamptz default now()
+);
+
+create table if not exists comments (
+  id uuid primary key default gen_random_uuid(),
+  insight_id uuid references insights(id) on delete cascade,
+  user_id uuid references users(id) on delete set null,
+  content text not null,
+  created_at timestamptz default now()
+);
+
+create table if not exists subscribers (
+  id uuid primary key default gen_random_uuid(),
+  email varchar(256) unique not null,
+  created_at timestamptz default now()
+);
+
+-- Optional: favorites as separate join table
+create table if not exists user_favorites (
+  user_id uuid references users(id) on delete cascade,
+  coin_id text not null,
+  created_at timestamptz default now(),
+  primary key (user_id, coin_id)
+);
+import { createClient } from '@supabase/supabase-js';
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+export const supabase = createClient(url, anonKey);
+import axios from 'axios';
+
+const base = process.env.COINGECKO_BASE || 'https://api.coingecko.com/api/v3';
+
+export async function fetchTopCoins({ per_page = 20, page = 1 } = {}) {
+  const url = `${base}/coins/markets`;
+  const res = await axios.get(url, {
+    params: {
+      vs_currency: 'usd',
+      order: 'market_cap_desc',
+      per_page,
+      page,
+      sparkline: false
+    }
+  });
+  return res.data;
+}
+
+export async function fetchCoinById(id) {
+  const url = `${base}/coins/${id}`;
+  const res = await axios.get(url, { params: { localization: false, tickers: false, market_data: true, community_data: false, developer_data: false } });
+  return res.data;
+}
+import '../styles/globals.css';
+import { supabase } from '../lib/supabaseClient';
+import { useState, useEffect } from 'react';
+
+function MyApp({ Component, pageProps }) {
+  const [theme, setTheme] = useState('dark');
+  useEffect(() => {
+    document.documentElement.classList.add('dark');
+  }, []);
+  return <Component {...pageProps} />;
+}
+
+export default MyApp;
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #__next {
+  height: 100%;
+}
+
+body {
+  @apply bg-primary text-white antialiased;
+}
+
+.container {
+  @apply max-w-6xl mx-auto px-4;
+}
+import Link from 'next/link';
+import { useState } from 'react';
+import LoginModal from './LoginModal';
+
+export default function Navbar() {
+  const [open, setOpen] = useState(false);
+  return (
+    <nav className="bg-gradient-to-r from-gray-900 to-gray-800 py-4">
+      <div className="container flex items-center justify-between">
+        <div className="flex items-center space-x-3">
+          <Link href="/"><a className="text-xl font-bold">Crypto Insight</a></Link>
+          <Link href="/insights"><a className="text-sm text-gray-300">Insights</a></Link>
+          <Link href="/dashboard"><a className="text-sm text-gray-300">Dashboard</a></Link>
+        </div>
+        <div className="flex items-center space-x-3">
+          <button onClick={() => setOpen(true)} className="bg-accent px-3 py-1 rounded">Sign in</button>
+        </div>
+      </div>
+      <LoginModal isOpen={open} onClose={() => setOpen(false)} />
+    </nav>
+  );
+}
+export default function Footer() {
+  return (
+    <footer className="py-8 text-center text-gray-400">
+      <div className="container">
+        <div>© {new Date().getFullYear()} Crypto Insight & Research</div>
+      </div>
+    </footer>
+  );
+}
+import useSWR from 'swr';
+import { fetchTopCoins } from '../lib/coingecko';
+
+export default function CoinTicker() {
+  const { data } = useSWR(['topCoins'], () => fetchTopCoins({ per_page: 12 }), { refreshInterval: 5000 });
+
+  if (!data) return null;
+
+  return (
+    <div className="w-full overflow-hidden py-2 border-b border-gray-800">
+      <div className="flex animate-marquee space-x-8">
+        {data.map(coin => (
+          <div key={coin.id} className="flex items-center text-sm whitespace-nowrap">
+            <img src={coin.image} className="w-5 h-5 mr-2" alt={coin.symbol} />
+            <span className="font-semibold mr-2">{coin.symbol.toUpperCase()}</span>
+            <span className={coin.price_change_percentage_24h >= 0 ? 'text-green-400' : 'text-red-400'}>
+              ${coin.current_price.toLocaleString()} ({coin.price_change_percentage_24h?.toFixed(2)}%)
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+import { useEffect, useRef } from 'react';
+import { createChart } from 'lightweight-charts';
+
+/*
+SuperChart uses lightweight-charts for a performant chart and a simulated live feed.
+Replace the simulatedFeed with a real WebSocket or API streaming for production.
+*/
+export default function SuperChart({ pair = 'BTCUSD' }) {
+  const containerRef = useRef(null);
+  const seriesRef = useRef(null);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const chart = createChart(containerRef.current, {
+      width: containerRef.current.clientWidth,
+      height: 420,
+      layout: { background: { color: '#0b1020' }, textColor: '#d1d5db' },
+      grid: { vertLines: { color: '#1f2937' }, horzLines: { color: '#1f2937' } }
+    });
+    const candleSeries = chart.addCandlestickSeries();
+    seriesRef.current = candleSeries;
+
+    // Seed initial candles
+    const now = Date.now();
+    const candles = [];
+    let price = 30000;
+    for (let i = 0; i < 60; i++) {
+      const t = Math.floor((now - (60 - i) * 60 * 1000) / 1000);
+      const open = price;
+      const close = price + (Math.random() - 0.5) * 200;
+      const high = Math.max(open, close) + Math.random() * 50;
+      const low = Math.min(open, close) - Math.random() * 50;
+      candles.push({ time: t, open, high, low, close });
+      price = close;
+    }
+    candleSeries.setData(candles);
+
+    // Simulate live updates: every second add a new candle, every 200ms update last candle's close
+    timerRef.current = {
+      intervalFast: setInterval(() => {
+        // update last candle
+        const last = candles[candles.length - 1];
+        const newClose = last.close + (Math.random() - 0.5) * 20;
+        last.close = newClose;
+        last.high = Math.max(last.high, newClose);
+        last.low = Math.min(last.low, newClose);
+        candleSeries.update(last);
+      }, 300),
+      intervalSlow: setInterval(() => {
+        // push new candle
+        const lastTime = candles[candles.length - 1].time;
+        const newTime = lastTime + 60;
+        const open = candles[candles.length - 1].close;
+        const close = open + (Math.random() - 0.5) * 200;
+        const high = Math.max(open, close) + Math.random() * 50;
+        const low = Math.min(open, close) - Math.random() * 50;
+        const newCandle = { time: newTime, open, high, low, close };
+        candles.push(newCandle);
+        if (candles.length > 500) candles.shift();
+        candleSeries.setData(candles);
+      }, 1000)
+    };
+
+    const handleResize = () => {
+      chart.applyOptions({ width: containerRef.current.clientWidth });
+    };
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      clearInterval(timerRef.current.intervalFast);
+      clearInterval(timerRef.current.intervalSlow);
+      window.removeEventListener('resize', handleResize);
+      chart.remove();
+    };
+  }, [pair]);
+
+  return (
+    <div className="bg-gray-900 rounded shadow p-4">
+      <div className="mb-2 flex items-center justify-between">
+        <div className="font-medium">{pair} — SuperChart</div>
+        <div className="text-sm text-gray-400">Real-time (simulated)</div>
+      </div>
+      <div ref={containerRef} style={{ width: '100%', height: 420 }} />
+    </div>
+  );
+}
+import Link from 'next/link';
+
+export default function InsightCard({ insight }) {
+  return (
+    <div className="bg-gray-800 p-4 rounded shadow">
+      {insight.cover_image && <img src={insight.cover_image} className="w-full h-40 object-cover rounded mb-3" />}
+      <h3 className="text-lg font-semibold">{insight.title}</h3>
+      <p className="text-sm text-gray-300 mt-2 line-clamp-3">{insight.content?.slice(0, 180)}...</p>
+      <div className="mt-3 flex items-center justify-between">
+        <div className="text-xs text-gray-400">{insight.created_at?.slice(0, 10)}</div>
+        <Link href={`/insights/${insight.id}`}><a className="text-sm text-accent">Read</a></Link>
+      </div>
+    </div>
+  );
+}
+import { useState, useEffect } from 'react';
+import { supabase } from '../lib/supabaseClient';
+
+export default function CommentSection({ insightId, user }) {
+  const [comments, setComments] = useState([]);
+  const [value, setValue] = useState('');
+
+  useEffect(() => {
+    fetchComments();
+    const sub = supabase
+      .channel('public:comments')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, payload => {
+        fetchComments();
+      })
+      .subscribe();
+    return () => supabase.removeChannel(sub);
+  }, [insightId]);
+
+  async function fetchComments() {
+    const { data } = await supabase
+      .from('comments')
+      .select('*, users(name)')
+      .eq('insight_id', insightId)
+      .order('created_at', { ascending: false });
+    setComments(data || []);
+  }
+
+  async function postComment() {
+    if (!user) {
+      alert('Please sign in to post a comment');
+      return;
+    }
+    await supabase.from('comments').insert([{ insight_id: insightId, user_id: user.id, content: value }]);
+    setValue('');
+    fetchComments();
+  }
+
+  return (
+    <div className="mt-6">
+      <h4 className="font-semibold mb-2">Comments</h4>
+      <div className="space-y-3">
+        <div className="flex">
+          <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Write a comment..." className="flex-1 rounded px-3 py-2 bg-gray-800 border border-gray-700" />
+          <button onClick={postComment} className="ml-2 px-4 bg-accent rounded">Post</button>
+        </div>
+        <div className="space-y-2">
+          {comments.map(c => (
+            <div key={c.id} className="p-3 bg-gray-800 rounded">
+              <div className="text-sm font-semibold">{c.users?.name || 'Anonymous'}</div>
+              <div className="text-sm text-gray-300">{c.content}</div>
+              <div className="text-xs text-gray-500">{new Date(c.created_at).toLocaleString()}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+import { useState } from 'react';
+import { supabase } from '../lib/supabaseClient';
+
+export default function LoginModal({ isOpen, onClose }) {
+  const [email, setEmail] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  if (!isOpen) return null;
+
+  async function signInWithEmail(e) {
+    e.preventDefault();
+    setLoading(true);
+    const { error } = await supabase.auth.signInWithOtp({ email });
+    setLoading(false);
+    if (error) alert(error.message);
+    else alert('Check your email for sign-in link');
+  }
+
+  async function signInWithGoogle() {
+    await supabase.auth.signInWithOAuth({ provider: 'google' });
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
+      <div className="bg-gray-900 p-6 rounded w-full max-w-md">
+        <button onClick={onClose} className="text-sm text-gray-400">Close</button>
+        <h3 className="text-xl font-bold mb-4">Sign in</h3>
+        <form onSubmit={signInWithEmail} className="space-y-3">
+          <input className="w-full p-2 rounded bg-gray-800" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <div className="flex items-center space-x-2">
+            <button className="bg-accent px-4 py-2 rounded" disabled={loading}>{loading ? 'Sending...' : 'Send Magic Link'}</button>
+            <button type="button" onClick={signInWithGoogle} className="px-4 py-2 border rounded">Google</button>
+            <button type="button" className="px-4 py-2 border rounded">MetaMask</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+import Head from 'next/head';
+import Navbar from '../components/Navbar';
+import Footer from '../components/Footer';
+import CoinTicker from '../components/CoinTicker';
+import InsightCard from '../components/InsightCard';
+import { useEffect, useState } from 'react';
+import { fetchTopCoins } from '../lib/coingecko';
+import { supabase } from '../lib/supabaseClient';
+
+export default function Home() {
+  const [coins, setCoins] = useState([]);
+  const [featured, setFeatured] = useState([]);
+
+  useEffect(() => {
+    fetchTopCoins({ per_page: 12 }).then(setCoins);
+    loadFeaturedInsights();
+  }, []);
+
+  async function loadFeaturedInsights() {
+    const { data } = await supabase.from('insights').select('*').eq('is_featured', true).order('created_at', { ascending: false }).limit(4);
+    setFeatured(data || []);
+  }
+
+  return (
+    <div>
+      <Head><title>Crypto Insight & Research</title></Head>
+      <Navbar />
+      <CoinTicker />
+      <main className="container py-8">
+        <section className="mb-8">
+          <h2 className="text-2xl font-bold mb-4">Top Coins</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {coins.map(c => (
+              <div key={c.id} className="p-4 bg-gray-800 rounded">
+                <div className="flex items-center">
+                  <img src={c.image} className="w-10 h-10 mr-3" />
+                  <div>
+                    <div className="font-semibold">{c.name} <span className="text-xs text-gray-400">({c.symbol.toUpperCase()})</span></div>
+                    <div className="text-sm text-gray-300">${c.current_price.toLocaleString()}</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <h2 className="text-2xl font-bold mb-4">Featured Insights</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {featured.map(insight => <InsightCard key={insight.id} insight={insight} />)}
+            {!featured.length && <div className="text-gray-400">No featured insights yet. Use the admin panel to feature posts.</div>}
+          </div>
+        </section>
+      </main>
+      <Footer />
+    </div>
+  );
+}
+import { useRouter } from 'next/router';
+import Navbar from '../../components/Navbar';
+import Footer from '../../components/Footer';
+import SuperChart from '../../components/SuperChart';
+import { useEffect, useState } from 'react';
+import { fetchCoinById } from '../../lib/coingecko';
+
+export default function CoinPage() {
+  const router = useRouter();
+  const { id } = router.query;
+  const [coin, setCoin] = useState(null);
+
+  useEffect(() => {
+    if (!id) return;
+    fetchCoinById(id).then(setCoin);
+  }, [id]);
+
+  return (
+    <div>
+      <Navbar />
+      <main className="container py-8">
+        {!coin && <div>Loading...</div>}
+        {coin && (
+          <>
+            <div className="flex items-center space-x-4 mb-6">
+              <img src={coin.image.small} className="w-12 h-12" />
+              <div>
+                <div className="text-2xl font-bold">{coin.name} <span className="text-gray-400 text-sm">({coin.symbol.toUpperCase()})</span></div>
+                <div className="text-gray-300">${coin.market_data.current_price.usd.toLocaleString()}</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-2">
+                <SuperChart pair={`${coin.symbol.toUpperCase()}USD`} />
+              </div>
+              <div className="bg-gray-800 p-4 rounded">
+                <h4 className="font-semibold mb-2">Market Stats</h4>
+                <div className="text-sm text-gray-300 space-y-2">
+                  <div>Market Cap: ${coin.market_data.market_cap.usd?.toLocaleString()}</div>
+                  <div>24h Volume: ${coin.market_data.total_volume.usd?.toLocaleString()}</div>
+                  <div>Circulating Supply: {coin.market_data.circulating_supply?.toLocaleString()}</div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+      <Footer />
+    </div>
+  );
+}
+import Navbar from '../../components/Navbar';
+import Footer from '../../components/Footer';
+import InsightCard from '../../components/InsightCard';
+import { useEffect, useState } from 'react';
+import { supabase } from '../../lib/supabaseClient';
+
+export default function InsightsList() {
+  const [insights, setInsights] = useState([]);
+
+  useEffect(() => {
+    loadInsights();
+  }, []);
+
+  async function loadInsights() {
+    const { data } = await supabase.from('insights').select('*').order('created_at', { ascending: false });
+    setInsights(data || []);
+  }
+
+  return (
+    <div>
+      <Navbar />
+      <main className="container py-8">
+        <h1 className="text-2xl font-bold mb-4">Insights & Research</h1>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {insights.map(i => <InsightCard key={i.id} insight={i} />)}
+        </div>
+      </main>
+      <Footer />
+    </div>
+  );
+}
+import Navbar from '../components/Navbar';
+import Footer from '../components/Footer';
+import { supabase } from '../lib/supabaseClient';
+import { useEffect, useState } from 'react';
+
+export default function Dashboard() {
+  const [user, setUser] = useState(null);
+  const [favorites, setFavorites] = useState([]);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      setUser(data?.user || null);
+      loadFavorites(data?.user?.id);
+    });
+  }, []);
+
+  async function loadFavorites(uid) {
+    if (!uid) return;
+    const { data } = await supabase.from('user_favorites').select('*').eq('user_id', uid);
+    setFavorites(data || []);
+  }
+
+  return (
+    <div>
+      <Navbar />
+      <main className="container py-8">
+        <h1 className="text-2xl font-bold mb-4">Dashboard</h1>
+        {!user && <div>Please sign in to access your dashboard</div>}
+        {user && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-gray-800 p-4 rounded">
+              <h3 className="font-semibold mb-2">Saved Coins</h3>
+              {!favorites.length && <div className="text-gray-400">No favorites yet</div>}
+              <ul className="space-y-2">
+                {favorites.map(f => <li key={f.coin_id}>{f.coin_id}</li>)}
+              </ul>
+            </div>
+
+            <div className="bg-gray-800 p-4 rounded">
+              <h3 className="font-semibold mb-2">Recent Activity</h3>
+              <div className="text-gray-400">—</div>
+            </div>
+          </div>
+        )}
+      </main>
+      <Footer />
+    </div>
+  );
+}
+import Navbar from '../../components/Navbar';
+import Footer from '../../components/Footer';
+import { supabase } from '../../lib/supabaseClient';
+import { useEffect, useState } from 'react';
+
+export default function AdminPanel() {
+  const [stats, setStats] = useState({ users: 0, insights: 0, comments: 0 });
+  const [insights, setInsights] = useState([]);
+
+  useEffect(() => {
+    fetchStats();
+    fetchInsights();
+  }, []);
+
+  async function fetchStats() {
+    const users = await supabase.from('users').select('*', { count: 'exact', head: true });
+    const insights = await supabase.from('insights').select('*', { count: 'exact', head: true });
+    const comments = await supabase.from('comments').select('*', { count: 'exact', head: true });
+    setStats({ users: users.count || 0, insights: insights.count || 0, comments: comments.count || 0 });
+  }
+
+  async function fetchInsights() {
+    const { data } = await supabase.from('insights').select('*').order('created_at', { ascending: false }).limit(50);
+    setInsights(data || []);
+  }
+
+  async function toggleFeatured(id, current) {
+    await supabase.from('insights').update({ is_featured: !current }).eq('id', id);
+    fetchInsights();
+  }
+
+  async function deleteInsight(id) {
+    if (!confirm('Delete this insight permanently?')) return;
+    await supabase.from('insights').delete().eq('id', id);
+    fetchInsights();
+  }
+
+  return (
+    <div>
+      <Navbar />
+      <main className="container py-8">
+        <h1 className="text-2xl font-bold mb-4">Admin</h1>
+        <div className="flex space-x-6 mb-6">
+          <div className="bg-gray-800 p-4 rounded">Users: {stats.users}</div>
+          <div className="bg-gray-800 p-4 rounded">Insights: {stats.insights}</div>
+          <div className="bg-gray-800 p-4 rounded">Comments: {stats.comments}</div>
+        </div>
+
+        <section>
+          <h2 className="text-xl mb-3">Insights</h2>
+          <div className="space-y-3">
+            {insights.map(i => (
+              <div key={i.id} className="bg-gray-800 p-3 rounded flex justify-between">
+                <div>
+                  <div className="font-semibold">{i.title}</div>
+                  <div className="text-sm text-gray-400">{i.created_at}</div>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <button onClick={() => toggleFeatured(i.id, i.is_featured)} className="px-3 py-1 bg-accent rounded text-sm">{i.is_featured ? 'Unfeature' : 'Feature'}</button>
+                  <button onClick={() => deleteInsight(i.id)} className="px-3 py-1 bg-red-600 rounded text-sm">Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+      <Footer />
+    </div>
+  );
+}
+import { fetchTopCoins, fetchCoinById } from '../../lib/coingecko';
+
+export default async function handler(req, res) {
+  try {
+    const { id } = req.query;
+    if (id) {
+      const coin = await fetchCoinById(id);
+      res.status(200).json(coin);
+    } else {
+      const coins = await fetchTopCoins({ per_page: 20 });
+      res.status(200).json(coins);
+    }
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch coin data', details: err.message });
+  }
+}
+import { supabase } from '../../lib/supabaseClient';
+
+export default async function handler(req, res) {
+  if (req.method === 'POST') {
+    const { email } = req.body;
+    if (!email) return res.status(400).json({ error: 'Missing email' });
+    const { error } = await supabase.from('subscribers').insert([{ email }]);
+    if (error) return res.status(500).json({ error: error.message });
+    return res.status(200).json({ success: true });
+  }
+  res.status(405).json({ error: 'Method not allowed' });
+}
